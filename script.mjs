@@ -82,22 +82,18 @@ Hooks.once("init", () => {
 	});
 });
 
-Hooks.once("ready", () => {
+Hooks.once("setup", () => {
 	if (game.system.id !== "tormenta20") return;
+	if (!globalThis.libWrapper || !game.modules.get("lib-wrapper")?.active) return;
 
-	if (!game.modules.get("lib-wrapper")?.active) {
-		ui.notifications.error(
-			"Passo no Crítico (T20): o módulo 'libWrapper' precisa estar instalado e ativo."
-		);
-		return;
-	}
-
-	const ItemT20 = CONFIG.Item.documentClass;
+	const ItemT20 = CONFIG.Item?.documentClass;
 	if (!ItemT20?.prototype?.rollDamage) {
 		console.error(`${MOD_ID} | Não encontrei ItemT20.prototype.rollDamage — verifique a versão do sistema.`);
 		return;
 	}
 
+	// Registrado no "setup" (junto ao t20-hayd-itens e antes do "ready" do
+	// t20-hayd-gmtools, que envolve rollDamage diretamente) para encadear sem conflito.
 	libWrapper.register(
 		MOD_ID,
 		"CONFIG.Item.documentClass.prototype.rollDamage",
@@ -108,33 +104,16 @@ Hooks.once("ready", () => {
 			const config = getConfig();
 			const chaveArma = this.name?.trim().toLowerCase();
 			const passos = config[chaveArma] ?? 0;
-			const critico = this.system.rolled?.Ataque?._critical || false;
+			const critico = Object.values(this.system.rolled ?? {}).some((r) => r?._critical);
 
-			console.log(
-				`${MOD_ID} | [debug] arma="${this.name}" passosConfigurados=${passos} critico=${critico}`,
-				{ rolled: foundry.utils.deepClone(this.system.rolled ?? {}), rollsAtual: foundry.utils.deepClone(this.system.rolls) }
-			);
-
-			if (!(passos > 0 && critico)) {
-				console.log(`${MOD_ID} | [debug] não aplicado (passos>0 && critico) = false`);
-				return wrapped(...args);
-			}
+			if (!(passos > 0 && critico)) return wrapped(...args);
 
 			const danoRoll = this.system.rolls.find((r) => r.type === "dano");
-			if (!danoRoll?.parts?.[0]?.[0]) {
-				console.log(`${MOD_ID} | [debug] não encontrei danoRoll.parts[0][0] válido`, danoRoll);
-				return wrapped(...args);
-			}
+			if (!danoRoll?.parts?.[0]?.[0]) return wrapped(...args);
 
 			const original = danoRoll.parts[0][0];
 			const novo = stepFormula(original, passos);
-
-			console.log(`${MOD_ID} | [debug] original="${original}" novo="${novo}"`);
-
-			if (novo === original) {
-				console.log(`${MOD_ID} | [debug] stepFormula não alterou nada (fórmula fora da tabela ou regex não bateu)`);
-				return wrapped(...args);
-			}
+			if (novo === original) return wrapped(...args);
 
 			danoRoll.parts[0][0] = novo;
 			console.log(
@@ -153,7 +132,16 @@ Hooks.once("ready", () => {
 		"WRAPPER"
 	);
 
-	console.log(`${MOD_ID} | Registrado com sucesso.`);
+	console.log(`${MOD_ID} | Registrado com sucesso no setup.`);
+});
+
+Hooks.once("ready", () => {
+	if (game.system.id !== "tormenta20") return;
+	if (!game.modules.get("lib-wrapper")?.active) {
+		ui.notifications.error(
+			"Passo no Crítico (T20): o módulo 'libWrapper' precisa estar instalado e ativo."
+		);
+	}
 });
 
 // Ajuda opcional via console: game.passoCriticoT20.configurar("Nome da Arma", 1)
